@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Orca Sessions for GitLab",
+  "version": "0.2.0",
+  "description": "Shows your open Orca sessions for the GitLab branch you are viewing and focuses them in Orca with one click.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtd/4Gml/u2HmqyJltBKaH2227ZTyPCiBe+MUjSalMSQx85yjdklXPLfWYLG9ma8G0PY4NQUKiJUKD+ssnyslZWdFcGYBol9wyKLCXOJad+t+ppccFMNCEAnwmME4pmuZ8dwNzHP5K/oaUktyKmzibJgabYUTMkBPRRZCZRkjPcuL2p9QQwxRVOISmTIWN6trVktB3eXRu7xoEM9OaneZTGM+B94V4qe30YaA2MZMr/ma8VBLSjLkKK3G0JPLZdBr2wgQb1iEfTaCZEj4IDNU6YqSS3Aa6Nq5/1CXeRceTZGC2jblmjEPQs/CUXOZjsBTzmHqMYBSpa8n0v8oOJwrTwIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Orca Sessions – GitLab hosts"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gitlab.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
