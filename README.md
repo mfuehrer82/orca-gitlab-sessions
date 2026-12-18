@@ -29,7 +29,7 @@ Open a merge request, a branch tree or a commit list in GitLab, and a small pane
 - macOS
 - [Orca](https://onorca.dev) installed in `/Applications` or `~/Applications`
 - `/usr/bin/python3` 3.8 or newer (ships with the Xcode Command Line Tools: `xcode-select --install`)
-- Google Chrome or another Chromium-based browser (Brave, Edge, Arc, Vivaldi, Chromium)
+- Google Chrome or another Chromium-based browser (Brave, Edge, Arc, Vivaldi, Chromium), Chromium 106 or newer
 
 ## Installation
 
@@ -87,7 +87,7 @@ Web pages cannot talk to desktop apps, but a Chrome extension can, through [nati
 
 | File | Role |
 | --- | --- |
-| `extension/content.js` | Reads project and branch from the GitLab URL and renders the panel. On merge request pages it gets the source branch from the GitLab API using your existing browser session. |
+| `extension/content.js` | Reads project and branch from the GitLab URL and renders the panel. It resolves the selected branch (and the source project for fork merge requests) through the GitLab API using your existing browser session. |
 | `extension/background.js` | Passes requests to the native host and registers the content script for the GitLab hosts you added. |
 | `extension/options.html` / `options.js` | Manages GitLab hosts and tests the connection. |
 | `host/orca_sessions_host.py` | Matches Orca worktrees by remote URL and branch, lists their agents and terminals, and focuses them. |
@@ -96,13 +96,17 @@ Web pages cannot talk to desktop apps, but a Chrome extension can, through [nati
 ### Matching rules
 
 - **Project:** the GitLab host and path (e.g. `gitlab.example.com/group/repo`) must match the `origin` remote of the Orca repository.
-- **Branch:** detected on merge request pages (source branch) and on `tree`, `blob`, `commits`, `blame` and `compare` pages. Other pages, such as the project home page, show no panel.
+- **Branch:** merge requests use the exact source project and branch. On repository pages the GitLab API resolves the branch name before Orca worktrees are matched exactly, including branch names containing slashes. Tags, unresolved refs and ambiguous tag/branch names without an explicit branch selector show no panel. Other pages, such as the project home page, show no panel.
 - Archived Orca workspaces are ignored.
 - The panel refreshes every 15 seconds and whenever you return to the tab.
 
 ## Privacy
 
-Everything stays on your machine. The extension sends nothing to third parties. The only network request it makes is to the GitLab instance you are viewing, to look up a merge request's source branch. The native host reads Orca state through the local Orca CLI and never touches Orca's auth token.
+The extension does not intentionally send local session data to third parties. Its GitLab API requests go to the instance you are viewing to resolve branch and merge request information. The native host reads Orca state through the local Orca CLI and never touches Orca's auth token.
+
+**Trust the GitLab instance you enable.** The panel renders session titles, last assistant messages and workspace paths into the page DOM. Scripts running on that page can read that information, so the panel is not a confidentiality boundary. Use only trusted instances (preferably HTTPS) and avoid displaying sensitive agent messages in untrusted browser contexts.
+
+Workspace and terminal actions are limited to IDs returned for the current page and are rechecked against live Orca state by the native host. If browser authorization state expires or the service worker restarts, refresh the panel before opening a session.
 
 ## Troubleshooting
 
@@ -120,6 +124,17 @@ Test the native host without a browser:
 host/orca_sessions_host.py --cli '{"cmd":"ping"}'
 host/orca_sessions_host.py --cli '{"cmd":"sessions","project":"gitlab.example.com/group/repo","ref":"my-branch"}'
 ```
+
+## Development tests
+
+The regression tests use mocked GitLab, Chrome and Orca responses; they do not require a live GitLab instance or Orca installation.
+
+```bash
+python3 -m unittest discover -s tests -v
+node --test tests/extension.test.cjs
+```
+
+Use Python 3.8+ and Node.js 20+ for these tests. Before release, also exercise real GitLab pages and session switching on macOS.
 
 ## Limitations
 

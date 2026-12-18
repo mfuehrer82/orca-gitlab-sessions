@@ -33,9 +33,7 @@ def project_key(wt):
 
 
 def branch_matches(branch, ref):
-    if not ref:
-        return True
-    return ref == branch or ref.startswith(branch + "/")
+    return bool(ref) and branch == ref
 
 
 def sessions(project, ref):
@@ -43,13 +41,12 @@ def sessions(project, ref):
     wts = [w for w in orca("worktree", "list")["worktrees"]
            if not w.get("isArchived") and project_key(w) == project]
     matches = [w for w in wts if branch_matches(short_branch(w.get("branch")), ref)]
-    if ref and matches:  # prefer longest branch match (branches may contain '/')
-        best = max(len(short_branch(w["branch"])) for w in matches)
-        matches = [w for w in matches if len(short_branch(w["branch"])) == best]
+    if not matches:
+        return {"worktrees": [], "projectWorktrees": len(wts)}
     ids = {w["id"] for w in matches}
     terminals = [t for t in orca("terminal", "list").get("terminals", []) if t.get("worktreeId") in ids]
     agents = [a for a in orca("agent", "list").get("agents", []) if a.get("worktreeId") in ids]
-    by_pane = {f'{t.get("tabId")}:{t.get("leafId")}': t for t in terminals}
+    by_pane = {(t["worktreeId"], f'{t.get("tabId")}:{t.get("leafId")}'): t for t in terminals}
     used = set()
     out = []
     for w in matches:
@@ -57,7 +54,7 @@ def sessions(project, ref):
         for a in agents:
             if a["worktreeId"] != w["id"]:
                 continue
-            t = by_pane.get(a.get("paneKey") or "")
+            t = by_pane.get((w["id"], a.get("paneKey") or ""))
             if t:
                 used.add(t["handle"])
             items.append({
@@ -81,21 +78,52 @@ def bring_to_front():
     subprocess.run(["/usr/bin/open", "-a", "Orca"], capture_output=True, timeout=10)
 
 
+# Validate both the browser-facing request and the scoped action the worker sends.
+COMMAND_FIELDS = {
+    "ping": {},
+    "sessions": {"project": 2048, "ref": 1024},
+    "focusTerminal": {"project": 2048, "ref": 1024, "terminal": 512},
+    "openWorktree": {"project": 2048, "ref": 1024, "worktree": 512},
+}
+
+
+def validate_request(msg):
+    if not isinstance(msg, dict) or not isinstance(msg.get("cmd"), str):
+        raise ValueError("Invalid request")
+    fields = COMMAND_FIELDS.get(msg["cmd"])
+    if fields is None or set(msg) != {"cmd", *fields}:
+        raise ValueError("Invalid command or arguments")
+    for field, limit in fields.items():
+        value = msg[field]
+        if (not isinstance(value, str) or not value.strip() or len(value) > limit
+                or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+            raise ValueError("Invalid " + field)
+        if field in ("terminal", "worktree") and value.startswith("-"):
+            raise ValueError("Invalid " + field)
+
+
 def handle(msg):
-    cmd = msg.get("cmd")
+    validate_request(msg)
+    cmd = msg["cmd"]
     if cmd == "ping":
         return {"worktrees": len(orca("worktree", "list")["worktrees"])}
     if cmd == "sessions":
-        return sessions(msg.get("project"), msg.get("ref"))
+        return sessions(msg["project"], msg["ref"])
+
+    # Chrome starts a new native host for every sendNativeMessage call. Recheck
+    # membership against live Orca state instead of trusting arbitrary selectors.
+    worktrees = sessions(msg["project"], msg["ref"])["worktrees"]
     if cmd == "focusTerminal":
+        if not any(s.get("terminal") == msg["terminal"]
+                   for w in worktrees for s in w["sessions"]):
+            raise ValueError("Terminal no longer belongs to this project and branch")
         r = orca("terminal", "switch", "--terminal", msg["terminal"])
-        bring_to_front()
-        return r
-    if cmd == "openWorktree":
+    elif cmd == "openWorktree":
+        if not any(w["id"] == msg["worktree"] for w in worktrees):
+            raise ValueError("Workspace no longer belongs to this project and branch")
         r = orca("worktree", "activate", "--worktree", "id:" + msg["worktree"])
-        bring_to_front()
-        return r
-    raise RuntimeError("unknown cmd: %r" % cmd)
+    bring_to_front()
+    return r
 
 
 def read():
